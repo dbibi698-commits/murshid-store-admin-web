@@ -75,6 +75,7 @@
   <input type="file" id="iconFiles" accept="image/png" multiple>
   <div class="small">ফাইলের নাম <b>&lt;package&gt;-&lt;version&gt;.apk</b> হলে package + version auto ধরা হবে। যেমন: com.example.app-1.0.apk</div>
   <div id="appList"></div>
+  <button class="btn-ghost" id="btnLoadQueue">📥 Load Queue (GitHub-এর বড় ফাইল লিস্ট)</button>
   <button class="btn-main" id="btnPublish">🚀 Publish All (Release + Icon + Website)</button>
   <div class="log" id="log" style="display:none"></div>
 </div>
@@ -183,6 +184,11 @@ function renderApps(){
 }
 function computeIdentities(){
   apps.forEach(a=>{
+    if(a.fromQueue){
+      const same = storeRows.find(r => r.package_name === a.rowPkg && r.version === a.ver && (r.apk_url||'').trim());
+      a.skip = !!same;
+      return;
+    }
     const hit = storeRows.find(r => r.package_name === a.pkg);
     const nameHit = storeRows.find(r => (r.name||'').trim().toLowerCase() === a.name.trim().toLowerCase());
     const same = hit && hit.version === a.ver && (hit.apk_url||'').trim();
@@ -204,7 +210,7 @@ $('apkFiles').addEventListener('change', ()=>{
   [...$('iconFiles').files].forEach(f=>{ icons[f.name.replace(/\.png$/i,'')] = f; });
   apps = [...$('apkFiles').files].map(f=>{
     const { pkg, ver } = parseApkName(f.name);
-    const iconFile = icons[pkg] || null;
+    const iconFile = icons[pkg] || icons[pkg + '.new'] || null;
     return { name: guessName(pkg), pkg, ver, cat: 'Apps', apkFile: f, iconFile, skip:false, rowPkg:pkg, rowName: guessName(pkg), tag:'', title:'' };
   });
   computeIdentities();
@@ -214,7 +220,7 @@ $('apkFiles').addEventListener('change', ()=>{
 $('iconFiles').addEventListener('change', ()=>{
   const icons = {};
   [...$('iconFiles').files].forEach(f=>{ icons[f.name.replace(/\.png$/i,'')] = f; });
-  apps.forEach(a=>{ if(icons[a.pkg]) a.iconFile = icons[a.pkg]; });
+  apps.forEach(a=>{ if(icons[a.pkg]) a.iconFile = icons[a.pkg]; else if(icons[a.pkg + '.new']) a.iconFile = icons[a.pkg + '.new']; });
   renderApps();
 });
 function setStatus(i, html){ const el = document.querySelector(`.st[data-i="${i}"]`); if(el) el.innerHTML = html; }
@@ -230,14 +236,20 @@ async function publishOne(a, i){
   try{
     if(a.skip){ setStatus(i, '<span class="run">Skip (আগে আছে)</span>'); log(a.name + ': skip — একই version আগে আছে'); return 'skip'; }
     log('▶ ' + a.name + ' v' + a.ver + ' ...');
-    // 1. create release
-    const rel = await gh(`/repos/${repo}/releases`, 'POST', { tag_name: a.tag, name: a.title, target_commitish: 'main' });
-    log('  release তৈরি: ' + a.tag);
-    // 2. upload APK asset
-    const upUrl = rel.upload_url.replace('{?name,label}', '?name=' + encodeURIComponent(a.apkFile.name));
-    await gh('', 'POST', a.apkFile, upUrl);
-    log('  APK upload ✓ (' + (a.apkFile.size/1048576).toFixed(1) + ' MB)');
-    const apkUrl = `https://github.com/${repo}/releases/download/${a.tag}/${encodeURIComponent(a.apkFile.name)}`;
+    // 1. release — আগে আছে কিনা দেখো; থাকলে APK আবার upload করো না
+    let apkFileName = a.apkFile ? a.apkFile.name : (a.pkg + '-' + a.ver + '.apk');
+    let relExists = false;
+    try{ await gh(`/repos/${repo}/releases/tags/${a.tag}`, 'GET'); relExists = true; log('  release আগে আছে: ' + a.tag); }
+    catch(e){ relExists = false; }
+    if(!relExists){
+      if(!a.apkFile){ setStatus(i, '<span class="bad">❌ Fail</span>'); log('  ❌ ' + a.name + ': release নেই + APK file-ও নেই'); return 'fail'; }
+      const rel = await gh(`/repos/${repo}/releases`, 'POST', { tag_name: a.tag, name: a.title, target_commitish: 'main' });
+      log('  release তৈরি: ' + a.tag);
+      const upUrl = rel.upload_url.replace('{?name,label}', '?name=' + encodeURIComponent(a.apkFile.name));
+      await gh('', 'POST', a.apkFile, upUrl);
+      log('  APK upload ✓ (' + (a.apkFile.size/1048576).toFixed(1) + ' MB)');
+    }
+    const apkUrl = `https://github.com/${repo}/releases/download/${a.tag}/${encodeURIComponent(apkFileName)}`;
     // 3. icon
     let iconUrl = '';
     if(a.iconFile){
@@ -262,6 +274,25 @@ async function publishOne(a, i){
     return 'fail';
   }
 }
+$('btnLoadQueue').addEventListener('click', async ()=>{
+  const repo = $('ghRepo').value.trim();
+  try{
+    log('Queue load হচ্ছে...');
+    const res = await fetch(`https://raw.githubusercontent.com/${repo}/main/.github/publish-queue.json`);
+    if(!res.ok) throw new Error('queue পাওয়া যায়নি (' + res.status + ')');
+    const q = await res.json();
+    const icons = {};
+    [...$('iconFiles').files].forEach(f=>{ icons[f.name.replace(/\.png$/i,'')] = f; });
+    apps = q.map(e=>{
+      const name = e.title.replace(/\s+v[0-9].*$/, '');
+      const rowPkg = e.tag.replace('-v' + e.version, '');
+      return { name, pkg: e.package, ver: e.version, cat: 'Apps', apkFile: null, iconFile: icons[e.package] || icons[e.package + '.new'] || null, skip:false, rowPkg, rowName: name, tag: e.tag, title: e.title, fromQueue: true };
+    });
+    computeIdentities();
+    renderApps();
+    log(apps.length + ' টা queue থেকে load হলো।');
+  }catch(e){ log('❌ Queue load হয়নি: ' + e.message); }
+});
 $('btnPublish').addEventListener('click', async ()=>{
   if(!apps.length){ alert('আগে APK ফাইল বাছো'); return; }
   if(!$('ghToken').value.trim()){ alert('Settings-এ GitHub Token দাও'); return; }
