@@ -1,0 +1,285 @@
+<!DOCTYPE html>
+<html lang="bn">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Murshid Store — Admin Panel</title>
+<style>
+  *{box-sizing:border-box}
+  body{margin:0;font-family:system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;background:#0f0f1a;color:#e8e8f0;padding:14px}
+  h1{font-size:22px;margin:4px 0 2px}
+  .sub{color:#9a9ab0;font-size:13px;margin-bottom:14px}
+  .card{background:#1a1a2e;border:1px solid #2c2c4a;border-radius:14px;padding:14px;margin-bottom:14px}
+  .card h2{font-size:16px;margin:0 0 10px}
+  label{display:block;font-size:12px;color:#9a9ab0;margin:10px 0 4px}
+  input,select,textarea{width:100%;padding:10px;border-radius:10px;border:1px solid #3a3a5c;background:#12122a;color:#fff;font-size:15px}
+  input[type=file]{padding:6px}
+  button{width:100%;padding:13px;border:0;border-radius:12px;font-size:16px;font-weight:700;cursor:pointer;margin-top:10px}
+  .btn-main{background:linear-gradient(135deg,#7b2ff7,#00d4ff);color:#fff}
+  .btn-ghost{background:#26264a;color:#fff}
+  button:disabled{opacity:.5;cursor:not-allowed}
+  .row{display:flex;gap:8px}
+  .row>*{flex:1}
+  .stat{display:flex;gap:10px}
+  .stat div{flex:1;background:#12122a;border:1px solid #2c2c4a;border-radius:12px;padding:10px;text-align:center}
+  .stat b{font-size:20px;display:block}
+  .stat span{font-size:11px;color:#9a9ab0}
+  table{width:100%;border-collapse:collapse;font-size:13px}
+  th,td{padding:8px 6px;border-bottom:1px solid #2c2c4a;text-align:left;vertical-align:top}
+  th{color:#9a9ab0;font-size:11px}
+  .ok{color:#3ddc84;font-weight:700}
+  .bad{color:#ff5c5c;font-weight:700}
+  .run{color:#ffcc00;font-weight:700}
+  .small{font-size:12px;color:#9a9ab0;line-height:1.5}
+  .pill{display:inline-block;padding:2px 8px;border-radius:20px;font-size:11px;background:#26264a}
+  .log{background:#0a0a18;border:1px solid #2c2c4a;border-radius:10px;padding:10px;font-size:12px;white-space:pre-wrap;max-height:220px;overflow:auto;margin-top:10px}
+  a{color:#00d4ff}
+</style>
+</head>
+<body>
+<h1>📦 Murshid Store — Admin Panel</h1>
+<div class="sub">Multi APK একসাথে আপলোড + আইকন + Publish — GitHub Release + Website</div>
+
+<div class="card">
+  <h2>📊 Store Status</h2>
+  <div class="stat">
+    <div><b id="stTotal">–</b><span>Total Apps</span></div>
+    <div><b id="stPub">–</b><span>Published</span></div>
+    <div><b id="stNoIcon">–</b><span>No Icon</span></div>
+  </div>
+  <button class="btn-ghost" id="btnRefresh">↻ Refresh Status</button>
+  <div class="small" id="storeNote"></div>
+</div>
+
+<div class="card">
+  <h2>⚙️ Settings (একবার দিলেই হবে)</h2>
+  <label>GitHub Token (repo scope — Admin app-এ যেটা আছে)</label>
+  <input type="password" id="ghToken" placeholder="ghp_... / github_pat_...">
+  <label>GitHub Repo</label>
+  <input id="ghRepo" value="dbibi698-commits/murshid-store-apks">
+  <div class="row">
+    <div>
+      <label>Supabase URL</label>
+      <input id="sbUrl" value="https://xiwlocrclppinyzlboip.supabase.co">
+    </div>
+  </div>
+  <button class="btn-ghost" id="btnSave">💾 Save Settings</button>
+  <div class="small">Token শুধু তোমার এই ব্রাউজারে থাকে (localStorage), কোথাও পাঠানো হয় না। Supabase key পাবলিক ওয়েবসাইট থেকে নিজে নিয়ে নেয়।</div>
+</div>
+
+<div class="card">
+  <h2>➕ APK যোগ করো (Multi — একসাথে অনেকগুলো)</h2>
+  <label>APK ফাইলগুলো বাছো (একসাথে অনেকগুলো বাছা যাবে)</label>
+  <input type="file" id="apkFiles" accept=".apk" multiple>
+  <label>আইকন PNG বাছো (optional — ফাইলের নাম &lt;package&gt;.png হলে auto match হবে)</label>
+  <input type="file" id="iconFiles" accept="image/png" multiple>
+  <div class="small">ফাইলের নাম <b>&lt;package&gt;-&lt;version&gt;.apk</b> হলে package + version auto ধরা হবে। যেমন: com.example.app-1.0.apk</div>
+  <div id="appList"></div>
+  <button class="btn-main" id="btnPublish">🚀 Publish All (Release + Icon + Website)</button>
+  <div class="log" id="log" style="display:none"></div>
+</div>
+
+<div class="card">
+  <h2>🌐 Website</h2>
+  <div class="small">Publish হলে app সাথে সাথে website-এ দেখা যাবে:</div>
+  <div style="margin-top:8px"><a href="https://senori.web.app/" target="_blank">https://senori.web.app/ ↗</a></div>
+  <div class="small" style="margin-top:8px">নিয়ম: পুরনো app কখনো replace/delete হয় না — নতুন version আলাদা row হিসেবে যায় (নাম + " New")। একই package + version থাকলে skip হবে।</div>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+const SB_TABLE = 'store_apps';
+let anonKey = '';
+let apps = []; // {name,pkg,ver,cat,apkFile,iconFile,tag,title,rowPkg,rowName}
+let storeRows = [];
+
+function log(msg){ const el=$('log'); el.style.display='block'; el.textContent += msg + '\n'; el.scrollTop = el.scrollHeight; }
+function saveSettings(){
+  localStorage.setItem('ms_token', $('ghToken').value.trim());
+  localStorage.setItem('ms_repo', $('ghRepo').value.trim());
+  log('Settings saved.');
+}
+function loadSettings(){
+  $('ghToken').value = localStorage.getItem('ms_token') || '';
+  $('ghRepo').value = localStorage.getItem('ms_repo') || 'dbibi698-commits/murshid-store-apks';
+}
+async function getAnonKey(){
+  if (anonKey) return anonKey;
+  const res = await fetch('https://raw.githubusercontent.com/dbibi698-commits/murshid-store-web/main/index.html');
+  const html = await res.text();
+  const m = html.match(/eyJ[A-Za-z0-9._-]+/);
+  if(!m) throw new Error('Supabase key পাওয়া যায়নি');
+  anonKey = m[0];
+  return anonKey;
+}
+async function sb(path, method, body){
+  const key = await getAnonKey();
+  const res = await fetch($('sbUrl').value.replace(/\/$/,'') + '/rest/v1/' + path, {
+    method, headers: { apikey: key, Authorization: 'Bearer ' + key, 'Content-Type': 'application/json', Prefer: 'return=representation' },
+    body: body ? JSON.stringify(body) : undefined
+  });
+  if(!res.ok){ const t = await res.text(); throw new Error('Supabase ' + res.status + ': ' + t.slice(0,200)); }
+  return res.json();
+}
+async function gh(path, method, body, rawUrl){
+  const token = $('ghToken').value.trim();
+  if(!token) throw new Error('GitHub Token দাও (Settings)');
+  const url = rawUrl || ('https://api.github.com' + path);
+  const headers = { Authorization: 'token ' + token, Accept: 'application/vnd.github+json' };
+  if(body && !(body instanceof Blob)) headers['Content-Type'] = 'application/json';
+  if(body instanceof Blob) headers['Content-Type'] = 'application/octet-stream';
+  const res = await fetch(url, { method, headers, body: body instanceof Blob ? body : (body ? JSON.stringify(body) : undefined) });
+  if(!res.ok){ const t = await res.text(); throw new Error('GitHub ' + res.status + ': ' + t.slice(0,300)); }
+  return res.json();
+}
+async function refreshStore(){
+  try{
+    storeRows = await sb(SB_TABLE + '?select=package_name,name,version,published,icon_url,apk_url&limit=300&order=id', 'GET');
+    const pub = storeRows.filter(r => r.published).length;
+    const noIcon = storeRows.filter(r => !(r.icon_url||'').trim()).length;
+    $('stTotal').textContent = storeRows.length;
+    $('stPub').textContent = pub;
+    $('stNoIcon').textContent = noIcon;
+    $('storeNote').textContent = 'সব row-তে apk link আছে: ' + storeRows.filter(r => (r.apk_url||'').trim()).length + '/' + storeRows.length;
+  }catch(e){ $('storeNote').textContent = 'Store load হয়নি: ' + e.message; }
+}
+function parseApkName(fn){
+  const m = fn.replace(/\.apk$/i,'').match(/^(.+)-([0-9][0-9A-Za-z._\-]*)$/);
+  if(m) return { pkg: m[1], ver: m[2] };
+  return { pkg: fn.replace(/\.apk$/i,''), ver: '1.0' };
+}
+function guessName(pkg){
+  const parts = pkg.split('.');
+  const last = parts[parts.length-1] || pkg;
+  return last.replace(/[_-]+/g,' ').replace(/\b\w/g, c => c.toUpperCase());
+}
+function renderApps(){
+  const el = $('appList');
+  if(!apps.length){ el.innerHTML = ''; return; }
+  let h = '<table><tr><th>App</th><th>Package</th><th>Version</th><th>Category</th><th>Icon</th><th>Status</th></tr>';
+  apps.forEach((a,i)=>{
+    h += `<tr><td><input value="${a.name}" data-i="${i}" data-f="name" style="padding:6px"></td>
+      <td>${a.pkg}</td><td>${a.ver}</td>
+      <td><select data-i="${i}" data-f="cat" style="padding:6px">
+        <option ${a.cat==='Games'?'selected':''}>Games</option>
+        <option ${a.cat==='Tools'?'selected':''}>Tools</option>
+        <option ${a.cat==='Social'?'selected':''}>Social</option>
+        <option ${a.cat==='Music'?'selected':''}>Music</option>
+        <option ${a.cat==='News'?'selected':''}>News</option>
+        <option ${a.cat==='Apps'?'selected':''}>Apps</option></select></td>
+      <td>${a.iconFile ? '✅' : '—'}</td>
+      <td class="st" data-i="${i}">—</td></tr>`;
+  });
+  h += '</table>';
+  el.innerHTML = h;
+  el.querySelectorAll('input[data-f="name"],select[data-f="cat"]').forEach(inp=>{
+    inp.addEventListener('change', ()=>{
+      const a = apps[+inp.dataset.i];
+      if(inp.dataset.f==='name') a.name = inp.value.trim() || a.name;
+      if(inp.dataset.f==='cat') a.cat = inp.value;
+      computeIdentities();
+    });
+  });
+}
+function computeIdentities(){
+  apps.forEach(a=>{
+    const hit = storeRows.find(r => r.package_name === a.pkg);
+    const nameHit = storeRows.find(r => (r.name||'').trim().toLowerCase() === a.name.trim().toLowerCase());
+    const same = hit && hit.version === a.ver && (hit.apk_url||'').trim();
+    a.skip = !!same;
+    if(hit || nameHit){
+      const ex = hit || nameHit;
+      const cmp = (v1,v2)=>{ const p=s=>s.split(/[.\-+_]/).map(x=>/^\d+$/.test(x)?+x:0); const A=p(v1),B=p(v2); for(let i=0;i<Math.max(A.length,B.length);i++){ if((A[i]||0)!==(B[i]||0)) return (A[i]||0)-(B[i]||0);} return 0; };
+      if(cmp(a.ver, ex.version||'0') > 0 && !same){
+        a.rowPkg = a.pkg + '.new'; a.rowName = a.name + ' New';
+      } else { a.rowPkg = a.pkg; a.rowName = a.name; }
+    } else { a.rowPkg = a.pkg; a.rowName = a.name; }
+    a.tag = a.rowPkg + '-v' + a.ver;
+    a.title = a.rowName + ' v' + a.ver;
+    if(a.pkg.endsWith('.mod') || a.name.toLowerCase().includes('mod')){ a.tag = a.pkg + '-mod-v' + a.ver; }
+  });
+}
+$('apkFiles').addEventListener('change', ()=>{
+  const icons = {};
+  [...$('iconFiles').files].forEach(f=>{ icons[f.name.replace(/\.png$/i,'')] = f; });
+  apps = [...$('apkFiles').files].map(f=>{
+    const { pkg, ver } = parseApkName(f.name);
+    const iconFile = icons[pkg] || null;
+    return { name: guessName(pkg), pkg, ver, cat: 'Apps', apkFile: f, iconFile, skip:false, rowPkg:pkg, rowName: guessName(pkg), tag:'', title:'' };
+  });
+  computeIdentities();
+  renderApps();
+  log(apps.length + ' APK যোগ হলো।');
+});
+$('iconFiles').addEventListener('change', ()=>{
+  const icons = {};
+  [...$('iconFiles').files].forEach(f=>{ icons[f.name.replace(/\.png$/i,'')] = f; });
+  apps.forEach(a=>{ if(icons[a.pkg]) a.iconFile = icons[a.pkg]; });
+  renderApps();
+});
+function setStatus(i, html){ const el = document.querySelector(`.st[data-i="${i}"]`); if(el) el.innerHTML = html; }
+async function b64(file){
+  const buf = await file.arrayBuffer();
+  let bin = ''; const bytes = new Uint8Array(buf);
+  for(let i=0;i<bytes.length;i+=0x8000){ bin += String.fromCharCode.apply(null, bytes.subarray(i, i+0x8000)); }
+  return btoa(bin);
+}
+async function publishOne(a, i){
+  const repo = $('ghRepo').value.trim();
+  setStatus(i, '<span class="run">⏳...</span>');
+  try{
+    if(a.skip){ setStatus(i, '<span class="run">Skip (আগে আছে)</span>'); log(a.name + ': skip — একই version আগে আছে'); return 'skip'; }
+    log('▶ ' + a.name + ' v' + a.ver + ' ...');
+    // 1. create release
+    const rel = await gh(`/repos/${repo}/releases`, 'POST', { tag_name: a.tag, name: a.title, target_commitish: 'main' });
+    log('  release তৈরি: ' + a.tag);
+    // 2. upload APK asset
+    const upUrl = rel.upload_url.replace('{?name,label}', '?name=' + encodeURIComponent(a.apkFile.name));
+    await gh('', 'POST', a.apkFile, upUrl);
+    log('  APK upload ✓ (' + (a.apkFile.size/1048576).toFixed(1) + ' MB)');
+    const apkUrl = `https://github.com/${repo}/releases/download/${a.tag}/${encodeURIComponent(a.apkFile.name)}`;
+    // 3. icon
+    let iconUrl = '';
+    if(a.iconFile){
+      const path = `icons/${a.pkg}.png`;
+      try{ await gh(`/repos/${repo}/contents/${path}`, 'GET'); log('  icon আগে আছে, skip'); }
+      catch(e){
+        const content = await b64(a.iconFile);
+        await gh(`/repos/${repo}/contents/${path}`, 'PUT', { message: 'Add icon ' + a.pkg, content });
+        log('  icon upload ✓');
+      }
+      iconUrl = `https://raw.githubusercontent.com/${repo}/main/icons/${a.pkg}.png`;
+    }
+    // 4. supabase row (INSERT only — never update old rows)
+    const row = { package_name: a.rowPkg, name: a.rowName, version: a.ver, apk_url: apkUrl, category: a.cat, description: a.rowName + ' v' + a.ver, icon_url: iconUrl, published: true };
+    await sb(SB_TABLE, 'POST', row);
+    log('  website-এ publish ✓');
+    setStatus(i, '<span class="ok">✅ Done</span>');
+    return 'ok';
+  }catch(e){
+    setStatus(i, '<span class="bad">❌ Fail</span>');
+    log('  ❌ ' + a.name + ': ' + e.message);
+    return 'fail';
+  }
+}
+$('btnPublish').addEventListener('click', async ()=>{
+  if(!apps.length){ alert('আগে APK ফাইল বাছো'); return; }
+  if(!$('ghToken').value.trim()){ alert('Settings-এ GitHub Token দাও'); return; }
+  saveSettings();
+  $('btnPublish').disabled = true;
+  let ok=0, fail=0, skip=0;
+  for(let i=0;i<apps.length;i++){
+    const r = await publishOne(apps[i], i);
+    if(r==='ok') ok++; else if(r==='skip') skip++; else fail++;
+  }
+  $('btnPublish').disabled = false;
+  log(`\nশেষ: ✅ ${ok} টা, ⏭️ ${skip} টা skip, ❌ ${fail} টা fail`);
+  await refreshStore();
+});
+$('btnSave').addEventListener('click', ()=>{ saveSettings(); alert('Settings save হয়েছে'); });
+$('btnRefresh').addEventListener('click', refreshStore);
+loadSettings();
+refreshStore();
+</script>
+</body>
+</html>
